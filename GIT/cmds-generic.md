@@ -79,7 +79,7 @@ git difftool --staged
 ```bash
 git restore --staged <file>
 ```   
-[[concepts#Git Environments]]
+[[GIT/concepts#Git Environments]]
 
 
 ## Removing files
@@ -187,7 +187,7 @@ git ls-tree HEAD~1
 
 ## Amend the previous commit
 ```bash
-git commit -m "Amended commit message" --ammed
+git commit -m "Amended commit message" --ammend
 ```
 This will amend the commit on top of the heap
 

@@ -48,8 +48,8 @@ https://instances.vantage.sh
 - Reserved period - 1 year (+ Discount) or 3 years (+++ discount)
 - Payment options - No up-front (+ Discount), partial up-front (++ Discount), all up-front (+++ Discount)
 - Reserved instance's scope - Regional or Zonal (reserved capacity in a AZ) 
-- Recommended for steady state usage applications (tink database)
-- You can buy and sell int the Reserved Instance Marketplace 
+- Recommended for steady state usage applications (think database)
+- You can buy and sell in the Reserved Instance Marketplace 
 #### Convertible reserved instance
 - Can change the EC2 instance type, instance family, OS, scope and tenancy
 - Up to 66% discount
@@ -99,3 +99,43 @@ https://instances.vantage.sh
 - You are charged at On-Demand rate whether you run instances or not
 - Suitable for sort-term, uninterrupted workloads that need to be in a specific AZ 
 
+## Placement Groups
+EC2 Instance placement strategy
+
+- Cluster - clusters instances into a low-latency group in a single Availability Zone
+- Spread - spreads instances across underlying hardware (max 7 instances per group per AZ) - critical applications
+- Partition - spreads instances across many different partitions (which rely on different sets of racks) within an AZ. Scales to 100s of EC2 instances per group (Hadoop, Cassandra, Kafka)
+
+### Cluster
+
+![[cluster.jpg]]
+- Pros: Great network (10 Gbps bandwidth between instances with Enhanced Net working enabled - recommended)
+- Cons: if the AZ fails, all instances fail at the same time
+- Use case:
+	- Big Data job that needs to complete fast
+	- Application that needs extremely low latency and high network throughput
+
+### Spread
+
+![[spread.jpg]]
+- Pros:
+	- Can span across Availability Zones (AZ)
+	- Reduced risk of simultaneous failure
+	- EC2 Instances are on different physical hardware
+- Cons:
+	- Limited to 7 instances per AZ, per placement group
+- Use case:
+	- Application that needs to maximise high availability
+	- Critical Applications where each instance must be isolated from failure from each other
+
+### Partition
+Each partition represents a rack in AWS
+![[aws-partition.jpg]]
+
+- Up to 7 partitions per AZ
+- Can span across multiple AZs in the same region
+- Up to 100s of EC2 instances
+- The instances in a partition do not share racks with instances in other partitions
+- A partition failure can affect other partitions
+- EC2 instances get access to the partition information as metadata
+- Use cases: HDFS, HBase, Cassandra, Kafka

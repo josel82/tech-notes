@@ -153,3 +153,267 @@ lsblk
 ```
 cat /etc/fstab
 ```
+
+
+---
+# Example - # Expanding LVM Storage in Ubuntu Server
+
+## 1. Overview
+
+This document describes the steps taken to expand an existing LVM configuration on an Ubuntu Server VMware virtual machine.
+
+The objective was to increase the root filesystem from **10 GB to approximately 29 GB**, using the remaining available capacity on a 32 GB virtual disk.
+
+### Initial storage configuration
+
+|Component|Device|Initial size|
+|---|---|---|
+|VMware virtual disk|`/dev/nvme0n1`|32 GB|
+|EFI partition|`/dev/nvme0n1p1`|1 GB|
+|Boot partition|`/dev/nvme0n1p2`|2 GB|
+|LVM partition|`/dev/nvme0n1p3`|10 GB|
+|Volume Group|`vg_ubuntu`|10 GB|
+|Logical Volume|`lv_root`|10 GB|
+|Root filesystem|`/`|10 GB|
+
+The remaining disk capacity was initially unallocated.
+
+---
+
+## 2. Step 1 – Expand the disk partition
+
+The first step was to increase the size of the existing LVM partition (`/dev/nvme0n1p3`) to consume the available free space on the VMware virtual disk.
+
+### Install the growpart utility
+
+```
+sudo apt update
+sudo apt install cloud-guest-utils
+```
+
+### Expand partition 3
+
+```
+sudo growpart /dev/nvme0n1 3
+```
+
+**Explanation:**
+
+- `/dev/nvme0n1` identifies the physical disk.
+    
+- `3` identifies the partition number to expand.
+    
+- `growpart` expands the existing partition into the available contiguous free space.
+    
+
+### Verify the partition size
+
+```
+lsblk
+```
+
+Expected result:
+
+```
+nvme0n1        32G disk
+├─nvme0n1p1     1G part /boot/efi
+├─nvme0n1p2     2G part /boot
+└─nvme0n1p3  28.9G part
+  └─vg_ubuntu-lv_root
+```
+
+At this stage, the partition has grown, but LVM has not yet recognised the additional capacity.
+
+---
+
+## 3. Step 2 – Expand the Physical Volume (PV)
+
+The next step is to tell LVM that the underlying partition has increased in size.
+
+### Execute pvresize
+
+```
+sudo pvresize /dev/nvme0n1p3
+```
+
+**Explanation:**
+
+`pvresize` updates the Physical Volume metadata to recognise the additional available space on the expanded partition.
+
+There is no need to recreate the Physical Volume or Volume Group.
+
+### Verify the Physical Volume
+
+```
+sudo pvdisplay
+```
+
+Alternatively:
+
+```
+sudo pvs
+```
+
+Expected result (approximate):
+
+```
+PV             VG        Fmt  Attr PSize   PFree
+/dev/nvme0n1p3 vg_ubuntu lvm2 a--  <28.95g 18.95g
+```
+
+The Physical Volume now recognises approximately 28.95 GB, with additional free extents available for allocation.
+
+---
+
+## 4. Step 3 – Expand the Logical Volume (LV)
+
+With the Physical Volume expanded, the Volume Group now has additional free capacity.
+
+The next step is to allocate that capacity to the existing root Logical Volume.
+
+### Execute lvextend
+
+```
+sudo lvextend -l +100%FREE -r /dev/vg_ubuntu/lv_root
+```
+
+**Explanation of the parameters:**
+
+|Parameter|Description|
+|---|---|
+|`lvextend`|Extends an existing Logical Volume|
+|`-l`|Specifies the size in logical extents|
+|`+100%FREE`|Allocates all available free extents in the Volume Group|
+|`-r`|Automatically resizes the filesystem|
+|`/dev/vg_ubuntu/lv_root`|Identifies the target Logical Volume|
+
+**Important:** The `-r` parameter automatically resizes the underlying filesystem. In this case, ext4 was expanded without requiring a separate `resize2fs` command.
+
+### Expected output
+
+```
+File system ext4 found on vg_ubuntu/lv_root mounted at /.
+
+Size of logical volume vg_ubuntu/lv_root
+changed from <10.00 GiB to <28.95 GiB.
+
+Extending file system ext4...
+
+The filesystem on /dev/vg_ubuntu/lv_root
+is now 7587840 (4k) blocks long.
+
+Extended file system ext4 on vg_ubuntu/lv_root.
+Logical volume vg_ubuntu/lv_root successfully resized.
+```
+
+---
+
+## 5. Step 4 – Verify the final configuration
+
+After completing the expansion, verify each LVM layer.
+
+### Verify block devices
+
+```
+lsblk
+```
+
+### Verify Physical Volumes
+
+```
+sudo pvs
+```
+
+### Verify Volume Groups
+
+```
+sudo vgs
+```
+
+### Verify Logical Volumes
+
+```
+sudo lvs
+```
+
+### Verify filesystem capacity
+
+```
+df -h /
+```
+
+---
+
+## 6. Final storage configuration
+
+The resulting configuration was:
+
+|Component|Device|Final size|
+|---|---|---|
+|VMware virtual disk|`/dev/nvme0n1`|32 GB|
+|EFI partition|`/dev/nvme0n1p1`|1 GB|
+|Boot partition|`/dev/nvme0n1p2`|2 GB|
+|LVM partition|`/dev/nvme0n1p3`|28.95 GB|
+|Physical Volume|`/dev/nvme0n1p3`|28.95 GB|
+|Volume Group|`vg_ubuntu`|28.95 GB|
+|Logical Volume|`lv_root`|28.95 GB|
+|Root filesystem|`/`|28.95 GB|
+
+The entire available LVM capacity was allocated to the root Logical Volume, leaving no free extents in the Volume Group.
+
+---
+
+## 7. Understanding the LVM expansion process
+
+The key learning point is that expanding LVM storage involves three distinct operations.
+
+```
+Physical Disk
+/dev/nvme0n1
+       |
+       v
+Partition Expansion
+growpart /dev/nvme0n1 3
+       |
+       v
+Physical Volume Expansion
+pvresize /dev/nvme0n1p3
+       |
+       v
+Volume Group
+vg_ubuntu
+       |
+       v
+Logical Volume Expansion
+lvextend -l +100%FREE -r /dev/vg_ubuntu/lv_root
+       |
+       v
+Filesystem Expansion
+ext4
+```
+
+### Key takeaways
+
+1. **Partition expansion:** Increasing the partition size does not automatically increase the size recognised by LVM.
+    
+2. **Physical Volume expansion:** `pvresize` makes LVM aware of the additional partition capacity.
+    
+3. **Logical Volume expansion:** `lvextend` allocates the newly available capacity to a Logical Volume.
+    
+4. **Filesystem expansion:** The `-r` option on `lvextend` automatically resizes the filesystem.
+    
+
+### Important considerations
+
+- Take a VMware snapshot before experimenting with partition changes.
+    
+- Ensure the partition has contiguous free space immediately following it before using `growpart`.
+    
+- Do not confuse Physical Volume capacity with Volume Group free capacity.
+    
+- Allocating `100%FREE` consumes all remaining free extents in the Volume Group.
+    
+- Filesystem reduction is more complicated than expansion and requires additional care.
+    
+
+**Conclusion:** The root filesystem was successfully expanded from 10 GB to approximately 28.95 GB without reinstalling Ubuntu, recreating the Volume Group or rebuilding the Logical Volume.

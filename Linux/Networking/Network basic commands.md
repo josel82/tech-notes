@@ -33,6 +33,12 @@ E.g.
 dhcpclient eth0
 ```
 
+## Renew the DHCP lease
+```bash
+sudo dhclient -r && sudo dhclient
+```
+
+
 ## DNS queries
 Find the name servers for a particular domain. Here the `ns` option stands for name server
 ```

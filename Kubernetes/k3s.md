@@ -1,6 +1,5 @@
 # K3S
 
-## Installing K3S on Debian distros
 Disable UFW on the host
 ```jsx
 ufw disable

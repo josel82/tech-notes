@@ -24,6 +24,11 @@ rsync -rv <local path> <username>@<ip address>:<remote path>
 rsync -avz <local path> <username>@<ip address>:<remote path>
 ```
 
+Example
+```bash
+rsync -avz -e ssh --rsync-path="sudo rsync" pi_username@raspberrypi_ip:/opt/ ~/Desktop/pi_opt_backup/
+```
+
 
 ## SCP
 [[Secure Copy]]

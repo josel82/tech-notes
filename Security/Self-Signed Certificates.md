@@ -1,61 +1,87 @@
-## Documentation
-[How to create a valid self signed SSL Certificate](https://www.youtube.com/watch?v=VH4gXcvkmOY&t=1303s)
-[CristianLempa/cheat-sheets/misc/ssl-certs.md](https://github.com/ChristianLempa/cheat-sheets/blob/main/misc/ssl-certs.md)
 
-## Procedure
-This is how we can generate our own Self-Signed Certificates
-1. We need a Certificate Autority (CA) that issues our certificate. We start by generating a private key for the CA. This process will require a passphrase that needs to be kept in a save place. You will need this key to generate certificates.
+### What You Will Need
+
+- **OpenSSL**: Installed on the machine where you will generate the certificates (e.g., your master node or a Linux workstation).
+- **A domain or hostname**: You should decide on the fully qualified domain name (FQDN) you'll use to access Pi-hole (e.g., `pihole.yourdomain.com`). This is critical for the certificate to be trusted without warnings
+### Step 1: Generate a Local Certificate Authority (CA)
+
+1. Create a private key for your CA:
+
 ```bash
-openssl genrsa -aes256 -out ca-key.pem 4096
+openssl genrsa -out myCA.key 2048
 ```
 
-2. Next, we generate a CA certificate which corresponds to the private key above. This CA certificate will be valid for 10 years.
+2. Generate the root CA certificate. You will be prompted for details. The "Common Name" is important; you can use something like "My Home CA".
+
 ```bash
-openssl req -new -x509 -sha256 -days 3650 -key ca-key.pem -out ca.pem
+openssl req -x509 -new -nodes -key myCA.key -sha256 -days 3650 -out myCA.crt
 ```
 
-You can check the newly created CA certificate by running the following command:
+### Step 2: Generate a Certificate
+
+1. Create a private key for the Pi-hole certificate:
+
 ```bash
-openssl x509 -in ca.pem -text
+openssl genrsa -out pihole.key 2048
 ```
 
-3. Now we can proceed to generating our self-signed certificates. We will start by generating a RSA key:
+2. Create a Certificate Signing Request (CSR). When prompted for "Common Name", enter the **exact FQDN** you will use to access the Pi-hole WebUI (e.g., `pihole.yourdomain.com`)[](https://docs.pi-hole.net/api/tls/?h=cert#firefox-tested-with-firefox-1210#1)[](https://discourse.pi-hole.net/t/use-own-mkcert-certificate/79655#main-container).
 ```bash
-openssl genrsa -out cert-key.pem 4096
+openssl req -new -key pihole.key -out pihole.csr
 ```
 
-4. Then we generate a certificate sign request. (This certificate needs to be signed by the CA). 
-```bash
-openssl req -new -sha256 -subj "/CN=yourcn" -key cert-key.pem -out cert.csr
+3. Create a configuration file (e.g. `pihole.ext`) to add the Subject Alternative Name (SAN). This is **essential** for modern browsers to trust the certificate, especially if you access it via IP address or a non-primary domain Replace the `DNS.1` and `IP.1` values with your own.
+
+```plaintext
+authorityKeyIdentifier=keyid,issuer
+basicConstraints=CA:FALSE
+keyUsage = digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment
+subjectAltName = @alt_names
+[alt_names]
+DNS.1 = pihole.yourdomain.com
+DNS.2 = pi.hole
+IP.1 = 192.168.0.130
 ```
 
-5. Next up, we generate a config file where we'll specify the domains / IP addresses the certificate will be valid for.
+4. Sign the certificate with your CA:
 ```bash
-echo "subjectAltName=DNS:*.mydomain.home,IP:10.0.0.150" >> extfile.cnf
+openssl x509 -req -in pihole.csr -CA myCA.crt -CAkey myCA.key -CAcreateserial -out pihole.crt -days 365 -sha256 -extfile pihole.ext
 ```
 
-6. Generate the certificate from the Certificate Sign Request.
+### Step 3: Combine Certificates 
+
+Some apps require a single PEM file containing the **private key, the server certificate, and the CA certificate** in that specific order.
+
+Create this combined file:
 ```bash
-openssl x509 -req -sha256 -days 3650 -in cert.csr -CA ca.pem -CAkey ca-key.pem -out cert.pem -extfile extfile.cnf -CAcreateserial 
+cat pihole.key pihole.crt myCA.crt > tls.pem
+```
+### Step 5: Trust Your CA on Client Devices
+
+For the certificate to be seen as valid, you must install your root CA certificate (`myCA.crt`) on every device that will access the WebUI. This is a one-time setup.
+
+- **Firefox**: Go to Settings > Privacy & Security > View Certificates > Authorities > Import[](https://docs.pi-hole.net/api/tls/?h=cert#firefox-tested-with-firefox-1210#1).
+- **Chrome/Edge**: Go to Settings > Privacy and Security > Security > Manage Certificates > Authorities > Import.
+- **macOS**: Open Keychain Access, drag the `myCA.crt` into the "System" keychain, and set its trust to "Always Trust". or from the terminal:
+```bash
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /path/to/myCA.crt
 ```
 
-7. Now we need to conbine bothe the CA certificate and the certificate to create a certificate chain.
-```bash
-cat cert.pem > fullchain.pem
-cat ca.pem >> fullchain.pem
-```
+- **Windows**: Double-click the `.crt` file and install it to the "Trusted Root Certification Authorities" store.
+- **Linux**: Copy the `.crt` file to `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`.
 
-8. Once all this is done, we can then import our self-signed CA to our system. Which is done differently for every OS. In macos you just need to open the Keychain Access App and drag and drop `ca.pem` into either the "login" or "system" keychain. [source](https://support.apple.com/en-gb/guide/keychain-access/kyca2431/mac)
-9. Lasty you need to import your certificate into your different web UIs. When you do this remember that 
+### Install your CA certificate on Android
 
+You want to install **`CA.crt`**, not `hass.crt` and not `fullchain.pem`.
 
-## Publick Key
-Here is how you can generate a public key from the private key
-```bash
-openssl rsa -in cert-key.pem -pubout -out publickey.crt
-```
+On the Android device, transfer `CA.crt` to the phone. You can use USB, email/file transfer, cloud storage, etc.
 
-RSAPubKey Format
-```bash
-openssl rsa -in cert-key.pem -RSAPublicKey_out -out cert-pubkey.pem
-```
+Then, depending on your Android manufacturer/version, go roughly to:
+
+**Settings → Security & privacy → More security settings → Encryption & credentials → Install a certificate → CA certificate**
+
+The exact menu names vary by Android version/manufacturer.
+
+Select `CA.crt` and confirm the warning about trusting certificates.
+
+Home Assistant's Android documentation specifically recommends importing the certificate into Android's **Trusted Certificates** when using a self-signed certificate.
