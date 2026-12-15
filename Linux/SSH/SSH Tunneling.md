@@ -22,5 +22,5 @@ Flags:
 ### Proxied tunnel
 This a combination of the two previous techniques. With this command we will be able to tunnel a service running on a remote server which can only be accessed via ssh and through a jumpbox.
 ```bash
-ssh -N user@10.10.1.10 -J user@server1.net localhost:8080:localhost:80
+ssh -N user@10.10.1.10 -J user@server1.net -L localhost:8080:localhost:80
 ```
